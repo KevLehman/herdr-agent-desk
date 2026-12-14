@@ -1,5 +1,7 @@
 # Source notes
 
-The agent list adapts Herdr's agents and sheet-side behavior. The local mark-agents-unread source records a clone of Herdr agents 0.1.16. Notifications and workspace status adapt Herdr's toast and workspace-status views. The new entry point combines these views, the inbox and usage dashboard, reworks menu routing, and separates transcript matching from file conflicts. The bundled Herdr license is in licenses/Herdr-Apache-2.0.txt. The local mark-agents-unread folder did not include a separate upstream license. Verify attribution and permission for additions from that source before distribution.
+Agent Desk adapts [Mark Agents Unread](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/mark-agents-unread) from **Herdr Power Tools**, copyright 2026 Stefano Ginella. The upstream [notice](https://github.com/stefanoginella/herdr-powertools/blob/main/NOTICE) credits Herdr’s `agents` and `sheet-side` views, including the shortcut formatter. The local source records an initial clone of Herdr’s `agents` mod at version 0.1.16.
 
-The screenshots and demo use fictional projects. This local preview does not grant a new license for original work.
+The sidebar adds session labels, completion summaries, PR checks, idle grouping, a terminals section and optional actions for Sessions and Collab. The notification and status views adapt Herdr’s `toast` and `workspace-status` views. The entry point combines these views with the inbox and usage dashboard.
+
+The upstream Herdr and Herdr Power Tools code is distributed under the [Apache License 2.0](licenses/Herdr-Apache-2.0.txt). The screenshots and demo use fictional projects. This preview does not grant a new license for original work.

@@ -113,3 +113,23 @@ test("Approval belongs under the requesting process and never exposes its questi
   s.terms[0].foreground.pid=22;s.render();
   assert.ok(!s.ids.includes("approval-t1"));
 });
+
+test("A new title in the same idle pane invalidates the task cache after /clear",async()=>{
+  const s=sidebar(), a={address:"t1",pane:"p1",app:"codex",status:"idle",since:1,title:"Old task | store"};
+  s.agents=[a];s.shared={};
+  let task;
+  const refresh=async card=>{
+    s.cards={t1:card};
+    s.view.updateTasks(s.agents,s.now,{spawn:fn=>task=fn({notify(){}})});
+    await task;
+  };
+  await refresh({name:"Old task",summary:"Old answer",pr:{pid:21,url:"https://github.com/org/store/pull/8"}});
+  a.title="Codex";
+  await refresh({});
+  assert.equal(s.shared["agent.taskNames"].p1,undefined);
+  assert.equal(s.shared["agent.pullRequests"].p1,undefined);
+  assert.equal(s.view.tasks.get("p1"),undefined);
+  a.title="New task | store";
+  await refresh({name:"New task"});
+  assert.equal(s.shared["agent.taskNames"].p1,"New task");
+});

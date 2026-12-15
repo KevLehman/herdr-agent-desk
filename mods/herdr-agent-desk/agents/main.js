@@ -354,7 +354,7 @@ export default class Agents {
   updateTasks(core, now, cx) {
     if (this.taskBusy) return;
     const local = core.filter(a => !a.address.includes("/") && ["codex","claude-code"].includes(a.app));
-    const identity = list => JSON.stringify(list.map(a => [a.pane,a.address,a.app,a.status,a.since]));
+    const identity = list => JSON.stringify(list.map(a => [a.pane,a.address,a.app,a.status,a.since,clean(a.title)]));
     const key = identity(core);
     if (key === this.taskKey && now < this.taskRefresh) return;
     this.taskBusy = true;

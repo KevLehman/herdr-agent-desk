@@ -39,7 +39,7 @@ module Tasks
     clean(lines.first(4).join(' '), 260)
   end
 
-  def card(path, meta, state, since)
+  def card(path, meta, state, since, live_title=nil)
     # Most sessions are already indexed by History. Bound I/O even on long threads.
     title, request, branch = meta.values_at('title','short','branch')
     reply = nil
@@ -54,7 +54,10 @@ module Tasks
           branch ||= j['gitBranch'] || d.dig('git','branch')
           text = j['type']=='user' ? j.dig('message','content') : nil
           text = d['message'] if d['type']=='user_message'
-          next unless text.is_a?(String) && !text.match?(%r{\A\s*(?:[</]|# AGENTS\.md)})
+          if j['type']=='response_item' && d['type']=='message' && d['role']=='user'
+            text=PullRequests.blocks(d['content'],'input_text')
+          end
+          next unless text.is_a?(String) && !text.strip.empty? && !text.match?(%r{\A\s*(?:[</]|# AGENTS\.md)})
           request = text.lines.first
           break
         end
@@ -88,7 +91,9 @@ module Tasks
         end
       end
     end
-    {name:name(title,request,branch), summary:summary(reply)}.compact
+    # /clear can leave the same process on an unrelated branch.
+    title=clean(live_title,90) || title
+    {name:name(title,request,(title || request) && branch), summary:summary(reply)}.compact
   end
 
   def read
@@ -98,13 +103,14 @@ module Tasks
     pr_cache = File.expand_path('../../../data/herdr-agent-desk/pr-links.json',__dir__)
     previous = JSON.parse(File.read(pr_cache)) rescue {}
     previous = {} unless previous.is_a?(Hash)
+    titles=Transcript.codex_titles
     links, remotes = {}, {}
     cards = state.fetch('terminals').values.each_with_object({}) do |t,out|
       next unless t['state']=='live' && %w[codex claude-code].include?(t.dig('status','app'))
-      file = Transcript.transcript(t)
+      file,live_title = Transcript.session(t,titles)
       next unless file
       meta = index[file] || {}
-      item = out[t['address']] = card(file,meta,t.dig('status','state'),t['status_ms'])
+      item = out[t['address']] = card(file,meta,t.dig('status','state'),t['status_ms'],live_title)
       cwd = t.dig('foreground','cwd')
       next unless cwd && File.directory?(cwd)
       repos = remotes[cwd] ||= PullRequests.remotes(cwd)

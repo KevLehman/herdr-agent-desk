@@ -14,6 +14,7 @@ export default class Desk extends View {
     // A custom toast receives the notification itself as props.
     const part = p.part || (p.title != null ? "toast" :
       p.overlay && !p.menu && !p.sortMenu ? "inbox" : "agents");
+    // Only the root extends View. Herdr would also initialize nested Views on construction.
     this.view = new parts[part]();
     this.view.init?.(p, cx);
   }

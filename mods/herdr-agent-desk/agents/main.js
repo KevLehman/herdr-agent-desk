@@ -6,7 +6,7 @@
 // grouped), rows, marks, the persisted Idle section and helper folds (localStorage
 // `helpers.folded`, defaulting to the layout's Helpers option), and its instant pin (pins.js).
 
-import { View, div, image, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, appHome, terminals, panes, focused, spaces, machines, run, exec, hc, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, layoutOptions, nextCommand, checking } from "herdr";
 import { progress,spinner } from './restart-state.js';
@@ -17,7 +17,6 @@ import * as pins from "./pins.js";
 import * as alias from "./alias.js";
 import { terminalPanes } from "./terminal-panes.js";
 
-const AMBER = "#f9e2af", RED = "#f38ba8", LAVENDER = "#b4befe";
 const MOD = "herdr-agent-desk";
 // How long a marked agent must be missing, its machine's layout readable, before its mark goes.
 const GONE_MS = 10000;
@@ -123,7 +122,7 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
-export default class Agents extends View {
+export default class Agents {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     // Opened by itself as a popup: a row's menu.
@@ -341,13 +340,13 @@ export default class Agents extends View {
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-  tree(all, addr, lead = []) {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
+  tree(children, addr, lead = []) {
+    const kids = children.get(addr) || [];
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
       return [
         { t: k, lines: [...lead, last ? "└" : "├"] },
-        ...this.tree(all, k.address, [...lead, last ? "" : "│"]),
+        ...this.tree(children, k.address, [...lead, last ? "" : "│"]),
       ];
     });
   }
@@ -355,7 +354,8 @@ export default class Agents extends View {
   updateTasks(core, now, cx) {
     if (this.taskBusy) return;
     const local = core.filter(a => !a.address.includes("/") && ["codex","claude-code"].includes(a.app));
-    const key = JSON.stringify(local.map(a => [a.pane,a.address,a.status,a.since]));
+    const identity = list => JSON.stringify(list.map(a => [a.pane,a.address,a.app,a.status,a.since]));
+    const key = identity(core);
     if (key === this.taskKey && now < this.taskRefresh) return;
     this.taskBusy = true;
     this.taskKey = key;
@@ -363,7 +363,7 @@ export default class Agents extends View {
     cx.spawn(async cx => {
       try {
         const r = await exec("/usr/bin/ruby",[appHome()+"/mods/herdr-agent-desk/agents/tasks.rb"],{timeout:8000});
-        if (r.code || shared("names.hidden")) return;
+        if (r.code || shared("names.hidden") || identity(agents()) !== key) return;
         const cards = JSON.parse(r.stdout), names = {}, requests = {};
         this.tasks = new Map();
         for (const a of local) {
@@ -426,7 +426,7 @@ export default class Agents extends View {
   prBadge(t, addr) {
     const b = !this.hidden && this.badges.get(this.badgeKeys.get(addr))?.value;
     if (!b) return div().w(0).h(0);
-    return div().id('pr-ci-'+addr).flex_none().text_size(11).font_semibold().text_color(RED)
+    return div().id('pr-ci-'+addr).flex_none().rounded(5).px(5).py(2).bg(t.surface).text_size(11).font_semibold().text_color(t.ansi1)
       .cursor_pointer().tooltip(b.tip).on_click((_e,cx) => {cx.stop_propagation(); exec('open',[b.url]).catch(()=>{});}).child(b.label);
   }
 
@@ -462,10 +462,12 @@ export default class Agents extends View {
   status(t, a, compact = false, since = null) {
     const restart=this.restarting?.get(a.address);
     if(restart){this.restartDrawn.add(a.address);return spinner(t,restart.label);}
-    if (a.status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
-      .text_color(AMBER).text_size(10.5).font_medium().child(since ? "Needs input · " + duration(Math.max(0,Date.now()-since)) : compact ? "!" : "Needs input");
+    if (a.status === "blocked") return h_flex().h(20).px(6).gap(5).flex_none().items_center().rounded(6)
+      .bg(t.surface).text_color(t.blocked).text_size(11).font_medium().tooltip("Waiting for your input")
+      .child(div().size(6).rounded(3).bg(t.blocked))
+      .child(since ? duration(Math.max(0,Date.now()-since)) : compact ? "!" : "Waiting");
     const slot = h_flex().w(14).flex_none().items_center().justify_center();
-    if (a.status === "working") return slot.child(div().size(6).rounded_full().bg(t.muted).tooltip("Working"));
+    if (a.status === "working") return slot.child(div().size(7).rounded_full().bg(t.working).tooltip("Working"));
     const dot = div().size(7).rounded_full();
     if (a.status === "idle") return slot.child(dot.border(1.5).border_color(t.idle ?? t.dim));
     return a.status === "done" ? slot.child(dot.bg(t.done)) : slot;
@@ -501,18 +503,30 @@ export default class Agents extends View {
     const paneList=panes(), ownPane=new Map(paneList.map(p=>[p.pane,p])), terms=new Map(all.map(k=>[k.address,k]));
     if (!checking() && !hidden && !collapsed && window()?.visible !== false) this.updateBadges(core, ownPane, terms, cx);
     this.migratePins(all);
+    const approvals=new Map();
+    for(const q of shared("herdr-collab.approvals") || []){
+      if(q.expires*1000>now && q.pid && q.pid===terms.get(q.source)?.foreground?.pid)
+        approvals.set(q.source,(approvals.get(q.source)||0)+1);
+    }
     const shown = focused()?.agent;
     this.track([...list,...all.filter(k=>k.parent && k.state==="live" && !this.listed.has(k.address)).map(k=>({address:k.address,status:kidStatus(k,this.listed)}))], now);
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
+    const children = new Map();
+    for (const terminal of all) {
+      if (!terminal.parent || terminal.state !== "live") continue;
+      if (!children.has(terminal.parent)) children.set(terminal.parent, []);
+      children.get(terminal.parent).push(terminal);
+    }
+    const trees = new Map(list.map(a => [a.address,this.tree(children,a.address)]));
+    const nested = new Set(collapsed ? [] : list.flatMap(a => trees.get(a.address).map(s => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
     const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
+    const urgency = new Map(list.map((a) => [a.address, Math.max(approvals.has(a.address) ? RANK.blocked : this.rank(a), ...trees.get(a.address).map((s) => approvals.has(s.t.address) ? RANK.blocked : kidRank(s.t)))]));
     const rankOf = (a) => {
       const rank = urgency.get(a.address) || RANK.idle;
       return byPriority && rank === RANK.idle && a.status === "idle" && !a.pinned && !a.focused &&
@@ -529,7 +543,7 @@ export default class Agents extends View {
     const choices = helperChoices();
     const foldedDefault = layoutOptions().helpers === "folded";
     const helpersOf = (a, subs) => {
-      const forced = subs.some((s) => kidStatus(s.t, this.listed) === "blocked");
+      const forced = subs.some((s) => approvals.has(s.t.address) || kidStatus(s.t, this.listed) === "blocked");
       return { forced, folded: subs.length > 0 && (choices[a.address] ?? foldedDefault) && !forced };
     };
     const toggleHelpers = (a, folded) => (_e, cx) => {
@@ -538,12 +552,25 @@ export default class Agents extends View {
       cx.notify();
     };
 
+    const withApproval = (row,addr) => {
+      const n=approvals.get(addr);
+      if(!n || collapsed)return [row];
+      return [row,h_flex().id("approval-"+addr).h(28).ml(30).mr(6).mb(4).px(8).gap(6)
+        .flex_none().items_center().rounded(6).bg(t.surface).text_size(12).text_color(t.blocked)
+        .hover(s=>s.bg(t.hover)).cursor_pointer().tooltip("Review before sending")
+        .on_click(()=>openOverlay({mod:"herdr-collab",kind:"dialog",width:540,height:420,
+          props:{part:"approvals",source:addr}}))
+        .child(div().size(6).rounded(3).bg(t.blocked))
+        .child(div().flex_1().min_w(0).truncate().font_medium().child(n===1?"Review question":"Review "+n+" questions"))
+        .child(svg("mods/workspace-chrome/chevron-right.svg").size(13))];
+    };
     const withKids = (a, i) => {
-      const subs = collapsed ? [] : this.tree(all, a.address);
+      const subs = collapsed ? [] : trees.get(a.address);
       const helpers = helpersOf(a, subs);
       const r = row(a, i, subs, helpers);
-      if (helpers.folded) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
+      const parent=withApproval(r,a.address);
+      if (helpers.folded) return parent;
+      return [...parent, ...subs.flatMap(s=>withApproval(this.subRow(t,s,shown,byPriority),s.t.address))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one. Forced open by a
@@ -618,7 +645,6 @@ export default class Agents extends View {
       const pic = icon(a.program, 15, a.status==="idle" && !a.focused ? t.dim : t.muted);
       const pane=ownPane.get(a.pane);
       const branch = hidden && pane?.branch ? alias.branch(pane.branch) : pane?.branch;
-      const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
       const pin = div()
         .id(`pin-${a.address}`)
@@ -686,14 +712,15 @@ export default class Agents extends View {
       const tip = [shownName, shownRepo, branch, shownMachine].filter(Boolean).join(" · ") + (summary ? "\n" + summary : "");
       return h_flex()
         .id(`ag-${a.address}`)
-        .h(showSummary ? 58 : 41)
-        .border_l(2).border_color(a.focused ? LAVENDER : "#00000000")
-        .px(6)
-        .gap(7)
-        .rounded(7)
+        .h(showSummary ? 66 : 49)
+        .border_l(2).border_color(a.focused ? t.accent : "#00000000")
+        .px(7)
+        .gap(9)
+        .rounded(8)
         .flex_none()
         .items_center()
         .when(a.focused, (el) => el.bg(t.selected))
+        .when(!a.focused && a.status==="blocked",el=>el.bg(t.surface).border_color(t.blocked))
         .hover((s) => s.bg(t.hover))
         .cursor_pointer()
         .tooltip(tip)
@@ -707,12 +734,15 @@ export default class Agents extends View {
         // The icon folds the helpers too, unless one needs you.
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`).flex_none()
           .when(subs.length > 0 && !helpers.forced, el => el.on_click(toggleHelpers(a, helpers.folded))).child(pic)))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().min_w(0).truncate().font_medium().text_color(idle ? t.muted : t.foreground).child(shownName))
+        .child(v_flex().flex_1().min_w(0).gap(3)
+          .child(div().min_w(0).truncate().text_size(13).font_medium().text_color(t.foreground)
+            .when(a.focused || a.status==="blocked",el=>el.font_semibold()).child(shownName))
           .when(showSummary, el=>el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(summary)))
-          .child(h_flex().min_w(0).items_center().gap(4).text_size(10.5).text_color(t.muted)
-            .child(div().min_w(0).truncate().child(shownRepo))
-            .when(Boolean(branch), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child("· " + branch)))
+          .child(h_flex().min_w(0).items_center().gap(5).text_size(11).text_color(t.muted)
+            .child(div().min_w(0).truncate().font_medium().text_color(a.focused?t.accent:t.muted).child(shownRepo))
+            .when(Boolean(branch), el => el
+              .child(svg("mods/workspace-chrome/git-branch.svg").size(11).flex_none().text_color(t.dim))
+              .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(branch)))
             .when(Boolean(shownMachine), el => el.child(div().truncate().child(shownMachine)))
             .when(!hidden && Boolean(this.badges.get(this.badgeKeys.get(a.address))?.value), el => el.child(this.prBadge(t,a.address)))))
         .when(subs.length > 0, el => el.child(fold(a, subs, helpers)))
@@ -739,16 +769,17 @@ export default class Agents extends View {
       const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
       return h_flex()
         .id(g.id)
-        .mt(4)
-        .h(26)
+        .mt(6)
+        .h(27)
         .px(8)
         .gap(7)
         .flex_none()
         .items_center()
         .text_size(11.5)
-        .text_color(g.idle ? t.muted : g.status === "blocked" ? AMBER : t.muted)
-        .child(div().font_medium().truncate().child(g.label))
-        .when(byPriority || !open || g.terminals, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        .text_color(g.idle ? t.muted : g.status === "blocked" ? t.blocked : t.muted)
+        .when(Boolean(g.status), el => el.child(div().size(6).rounded(3).bg(t[g.status])))
+        .child(div().font_semibold().truncate().child(g.label))
+        .when(byPriority || !open || g.terminals, (el) => el.child(div().rounded(5).px(5).bg(t.surface).text_color(t.muted).child(String(g.members.length))))
         .rounded(7)
         .hover((s) => s.bg(t.hover))
         .cursor_pointer()
@@ -765,7 +796,7 @@ export default class Agents extends View {
         })
         .child(div().flex_1())
         .when(!open && !byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
-        .when(!open || g.idle || g.id === "sec-0" || g.terminals, (el) => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).flex_none().text_color(t.dim)));
+        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).flex_none().text_color(t.dim));
     };
     const rows = collapsed
       ? list.flatMap(withKids)
@@ -799,16 +830,16 @@ export default class Agents extends View {
       .h(30)
       .flex_none()
       .mx(8)
-      .mt(6)
+      .mt(3)
       .px(8)
       .items_center()
       .justify_between()
       .text_size(11.5)
       .font_medium()
-      .text_color(t.dim)
+      .text_color(t.foreground)
       .child(h_flex().gap(6).items_center().child("Agents")
-        .when(raw.length > 0, (el) => el.child(div().text_color(t.dim).opacity(0.8).child(String(raw.length))))
-        .when(needs > 0, (el) => el.child(div().text_color(AMBER).child(`${needs} ${needs === 1 ? "needs" : "need"} you`))))
+        .when(raw.length > 0, (el) => el.child(div().rounded(5).px(6).py(1).bg(t.surface).text_color(t.muted).child(String(raw.length))))
+        .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(h_flex()
         .id("ag-sort")
         .size(26)

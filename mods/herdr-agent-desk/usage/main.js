@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, appHome, exec, checking, closeOverlay, props, openOverlay, run, shared, theme } from "herdr";
 import { limits, resetText, contextText } from "./usage.js";
@@ -29,7 +29,7 @@ function card(app,rows,t,now) {
     }));
 }
 
-export default class Usage extends View {
+export default class Usage {
   init(p,cx) {
     if (p?.button || checking()) return;
     this.refresh(cx);
@@ -38,7 +38,7 @@ export default class Usage extends View {
 
   refresh(cx) {
     if (this.busy) return;
-    this.busy=true;
+    this.busy=true; cx.notify();
     cx.spawn(async cx=>{
       try {
         const r=await exec("/usr/bin/ruby",[appHome()+"/mods/herdr-agent-desk/usage/read.rb"],{timeout:10000});
@@ -52,11 +52,13 @@ export default class Usage extends View {
 
   render() {
     const t=theme(), p=props();
-    if (p?.button) return h_flex().id("usage").size_full().items_center().justify_center()
+    if (p?.button) return h_flex().id("usage").size_full().gap(5).items_center().justify_center()
       .rounded(6).cursor_pointer().hover(s=>s.bg(t.hover)).tooltip("Context, rate limits and reset times")
+      .child(svg("mods/workspace-chrome/clock.svg").size(13).flex_none().text_color(t.muted))
       .on_click(()=>openOverlay({mod:"herdr-agent-desk",kind:"dialog",width:760,height:560,props:{part:"usage"}}))
       .child(label("Usage",t.muted));
     const now=Math.floor(Date.now()/1000), hidden=shared("names.hidden");
+    const names=hidden ? {} : shared("agent.taskNames") || {};
     const pids=new Map(terminals().map(t=>[t.address,t.foreground?.pid]));
     const list=agents().filter(a=>providers[a.app] && !a.address.includes("/")).map(a=>{
       const row=this.data?.[a.address], pid=pids.get(a.address);
@@ -69,7 +71,7 @@ export default class Usage extends View {
       .child(h_flex().items_center().gap(10).flex_none()
         .child(label("Usage dashboard",t.foreground,16).font_semibold())
         .child(label(status,this.failed ? t.blocked : t.muted,11).flex_1())
-        .child(button("refresh","Refresh",(_,cx)=>this.refresh(cx)))
+        .child(button("refresh",this.busy?"Checking…":"Refresh",(_,cx)=>this.refresh(cx)))
         .child(button("close","Close",()=>closeOverlay(p.overlay))))
       .child(h_flex().gap(12).flex_none().children(Object.keys(providers).map(app=>
         card(app,list.filter(x=>x.a.app===app).map(x=>x.row),t,now))))
@@ -80,16 +82,16 @@ export default class Usage extends View {
         .when(!list.length,el=>el.child(label("No local Codex or Claude agents are running.",t.muted)))
         .children(list.map(({a,row})=>{
           const color=a.app==="codex" ? t.done : t.working;
-          const title=(!hidden && (a.pane_name || a.title || a.space_name)) || providers[a.app];
+          const title=(!hidden && (a.pane_name || names[a.pane] || a.title || a.space_name)) || providers[a.app];
           const age=row.at ? Math.max(0,Math.floor((now-row.at)/60)) : null;
           const sampled=age===null ? "" : age<1 ? "now" : age<60 ? age+"m ago" : age<1440 ? Math.floor(age/60)+"h ago" : Math.floor(age/1440)+"d ago";
           const tip=row.capacity ? (row.tokens!=null ? row.tokens+" / " : "")+row.capacity+" token window" : "Open agent";
-          return h_flex().id(a.address).h(34).flex_none().items_center().gap(9).px(8).rounded(6)
+          return h_flex().id(a.address).h(38).flex_none().items_center().gap(9).px(8).rounded(6)
             .bg(a.focused ? t.selected : t.surface).cursor_pointer().hover(s=>s.bg(t.hover))
             .on_click(()=>{closeOverlay(p.overlay);run("agent.focus",{terminal:a.address});})
             .child(label(providers[a.app],color).w(48).flex_none())
             .child(label(a.address,t.muted,11).w(30).flex_none())
-            .child(label(title,t.foreground).flex_1().min_w(0).tooltip(title))
+            .child(label(title,t.foreground,13).font_medium().flex_1().min_w(0).tooltip(title))
             .child(div().w(118).flex_none().tooltip(tip).child(meter(row.context,t,color)))
             .child(label(contextText(row),row.context>=85 ? t.blocked : t.foreground).w(104).flex_none().tooltip(tip))
             .child(label(sampled,t.muted,11).w(58).flex_none());

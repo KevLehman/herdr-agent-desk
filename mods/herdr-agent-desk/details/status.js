@@ -1,4 +1,4 @@
-import { View, div, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, agents, theme, run, window, keys } from "herdr";
 
@@ -49,7 +49,7 @@ function formatShortcut(keys, mac) {
   }).join(", ");
 }
 
-export default class WorkspaceStatus extends View {
+export default class WorkspaceStatus {
   // The palette key as actually bound, not a hardcoded one; without a
   // binding the hint stays useful ("commands") instead of lying.
   hint(t) {

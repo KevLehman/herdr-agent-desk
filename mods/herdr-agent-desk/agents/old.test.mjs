@@ -91,3 +91,25 @@ test("Old leaves pins, active helpers, unread results and new agents visible",()
   assert.ok(!s.labels.includes("Old"));
   for(const a of s.agents) assert.ok(s.ids.includes("ag-"+a.address));
 });
+
+test("A slow task read cannot label a replacement agent",async()=>{
+  const s=sidebar(), a={address:"t1",pane:"p1",app:"codex",status:"idle",since:1};
+  s.agents=[a];s.cards={t1:{name:"Old task",summary:"Stale description"}};s.shared={};
+  let task;
+  s.view.updateTasks(s.agents,s.now,{spawn:fn=>task=fn({notify(){}})});
+  s.agents=[{...a,address:"t2",since:2}];
+  await task;
+  assert.equal(s.shared["agent.taskNames"]?.p1,undefined);
+  assert.equal(s.view.tasks?.get("p1"),undefined);
+});
+
+test("Approval belongs under the requesting process and never exposes its question",()=>{
+  const s=sidebar();
+  s.agents=[{address:"t1",pane:"p1",status:"working",since:s.now}];
+  s.terms=[{address:"t1",foreground:{pid:21}}];
+  s.shared={"herdr-collab.approvals":[{id:"a",source:"t1",pid:21,expires:s.now/1000+10}]};
+  s.render();
+  assert.ok(s.ids.indexOf("approval-t1")>s.ids.indexOf("ag-t1"));
+  s.terms[0].foreground.pid=22;s.render();
+  assert.ok(!s.ids.includes("approval-t1"));
+});

@@ -23,8 +23,8 @@ Select **agent-desk** in Herdr if this is your first mod. When you install anoth
 
 - Open **Inbox** to jump to requests, approvals and errors. **Usage** shows local Codex and Claude context, rate limits and reset times when available.
 - Right-click an agent to pin it or mark it unread. The collapsed **Old** section collects idle sessions after 12 hours without interaction. **Terminals** appears only when a separate live terminal exists.
-- Select an agent to see its model, context, checkout, PR and checks. The branch follows the checkout. The PR comes from the session. A clear link in a conversation can refer to a PR under discussion, so check the title before acting.
-- With Sessions installed, the menu can restart eligible agents. With Collab installed, you can request peer review from the menu or details panel.
+- Select an agent to see its model, context meter, checkout, PR and checks. The branch follows the checkout. The PR comes from the session. A clear link in a conversation can refer to a PR under discussion, so check the title before acting.
+- With Sessions installed, the menu can restart eligible agents. With Collab installed, request peer review from the menu or details panel. Pending questions appear under the asking agent with the Collab approval queue installed. Choose **Review question** to inspect the recipient and exact text before you approve or decline.
 
 ## Data and permissions
 

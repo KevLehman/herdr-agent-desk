@@ -30,7 +30,7 @@ for (const list of [[],terms]) {
     return el;
   }});
   vm.runInNewContext(source+";new Inbox().render()",{
-    View:class {}, div:()=>el, h_flex:()=>el, theme:()=>({}), props:()=>({button:true}),
+    View:class {}, div:()=>el, svg:()=>el, h_flex:()=>el, theme:()=>({}), props:()=>({button:true}),
     pending, agents:()=>agents, terminals:()=>list, shared:()=>false
   });
   assert.deepEqual(labels,list.length ? ["Inbox","3"] : ["Inbox"]);

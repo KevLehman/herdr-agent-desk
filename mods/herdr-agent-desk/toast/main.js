@@ -2,7 +2,7 @@
 // level, icon, action }); replace this mod to restyle them all. Click to
 // run its action (e.g. go to the agent) and dismiss it.
 
-import { View, div, image } from "gpui-kit";
+import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, agents, spaces, terminals, shared } from "herdr";
 
@@ -23,7 +23,7 @@ function headline(note) {
   return name + " needs you";
 }
 
-export default class Toast extends View {
+export default class Toast {
   render(cx) {
     const t = theme();
     const p = props() ?? {};
